@@ -927,15 +927,61 @@ function Add-Result
         [string]$Type,
         [string]$Name,
         [string]$Outcome,
-        [string]$Detail = ''
+        [string]$Detail = '',
+        # Shorter text for the console table. The change log files always carry -Detail.
+        [AllowNull()]
+        [string]$ConsoleDetail = $null,
+        # Rows with the same group are shown as one line in the console table.
+        [string]$ConsoleGroup = ''
     )
 
     $S_Results.Add([pscustomobject]@{
-        Type    = $Type
-        Name    = $Name
-        Outcome = $Outcome
-        Detail  = $Detail
+        Type          = $Type
+        Name          = $Name
+        Outcome       = $Outcome
+        Detail        = $Detail
+        ConsoleDetail = if ($PSBoundParameters.ContainsKey('ConsoleDetail')) { "$ConsoleDetail" } else { $Detail }
+        ConsoleGroup  = $ConsoleGroup
     })
+}
+
+# True when the design gives a rule no action at all: it only records matches.
+function Test-AuditOnlyRule
+{
+    param(
+        [hashtable]$Definition,
+        [hashtable]$RuleDefinition
+    )
+
+    return (
+        $Definition.Set -ne 'Copilot' -and
+        $null -eq $RuleDefinition.Endpoint -and
+        -not $RuleDefinition.BlockExternal -and
+        -not $RuleDefinition.NotifyUser -and
+        -not $RuleDefinition.Alert
+    )
+}
+
+# Handles the warnings the service returned when a rule was created. The "contains no
+# actions" warning is expected for a rule the design makes audit-only, so it is dropped
+# for those rules only. Every other warning is shown and added to the rule's notes.
+function Add-RuleWarnings
+{
+    param(
+        [object[]]$Warnings,
+        [bool]$AuditOnly,
+        [System.Collections.Generic.List[string]]$Notes
+    )
+
+    foreach ($F_Warning in @($Warnings))
+    {
+        $F_Text = "$F_Warning".Trim()
+        if (-not $F_Text) { continue }
+        if ($AuditOnly -and $F_Text -match 'contains no actions') { continue }
+
+        Write-Warning $F_Text
+        $Notes.Add("Service warning: $F_Text")
+    }
 }
 
 # True when a value read from the tenant holds something (not null, empty or an empty list).
@@ -1373,15 +1419,18 @@ function Update-PolicyFromDefinition
         {
             if (-not $F_Apply)
             {
-                Add-Result -Type 'Rule' -Name $F_RuleName -Outcome 'WhatIf' -Detail "Missing from the existing policy. Would be created. $(Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition)"
+                Add-Result -Type 'Rule' -Name $F_RuleName -Outcome 'WhatIf' -Detail "Missing from the existing policy. Would be created. $(Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition)" -ConsoleDetail 'Missing from the existing policy. Would be created.'
                 continue
             }
             try
             {
-                New-DlpComplianceRule -Name $F_RuleName -Policy $F_Name @F_RuleParams | Out-Null
-                $F_Notes.Insert(0, (Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition))
+                $F_RuleWarnings = @()
+                New-DlpComplianceRule -Name $F_RuleName -Policy $F_Name @F_RuleParams -WarningAction SilentlyContinue -WarningVariable F_RuleWarnings | Out-Null
+                Add-RuleWarnings -Warnings $F_RuleWarnings -AuditOnly (Test-AuditOnlyRule -Definition $Definition -RuleDefinition $F_RuleDefinition) -Notes $F_Notes
                 $F_Notes.Insert(0, 'Was missing from the existing policy.')
-                Add-Result -Type 'Rule' -Name $F_RuleName -Outcome 'Created' -Detail ($F_Notes -join ' ')
+                $F_ConsoleText = $F_Notes -join ' '
+                $F_Notes.Insert(1, (Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition))
+                Add-Result -Type 'Rule' -Name $F_RuleName -Outcome 'Created' -Detail ($F_Notes -join ' ') -ConsoleDetail $F_ConsoleText
             }
             catch
             {
@@ -1491,7 +1540,7 @@ function New-PolicyFromDefinition
 
     if ($S_IsBusinessPremium -and $Definition.Set -eq 'Devices')
     {
-        Add-Result -Type 'Policy' -Name $F_Name -Outcome 'Skipped' -Detail 'Not built: Endpoint DLP is not included in Microsoft 365 Business Premium. It needs Microsoft 365 E5 or the Microsoft Purview Suite add-on (-License E5).'
+        Add-Result -Type 'Policy' -Name $F_Name -Outcome 'Skipped' -Detail 'Not built: Endpoint DLP is not included in Microsoft 365 Business Premium. It needs Microsoft 365 E5 or the Microsoft Purview Suite add-on (-License E5).' -ConsoleGroup 'DeviceLicence'
         return
     }
 
@@ -1562,7 +1611,7 @@ function New-PolicyFromDefinition
         Add-Result -Type 'Policy' -Name $F_Name -Outcome 'WhatIf' -Detail "Would be created in mode $Mode with $($Definition.Rules.Count) rule(s). Locations: $F_LocationText."
         foreach ($F_RuleDefinition in $Definition.Rules)
         {
-            Add-Result -Type 'Rule' -Name $F_RuleDefinition.Name -Outcome 'WhatIf' -Detail "Would be created. $(Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition)"
+            Add-Result -Type 'Rule' -Name $F_RuleDefinition.Name -Outcome 'WhatIf' -Detail "Would be created. $(Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition)" -ConsoleDetail 'Would be created.'
         }
         return
     }
@@ -1586,9 +1635,12 @@ function New-PolicyFromDefinition
 
         try
         {
-            New-DlpComplianceRule -Name $F_RuleDefinition.Name -Policy $F_Name @F_RuleParams | Out-Null
+            $F_RuleWarnings = @()
+            New-DlpComplianceRule -Name $F_RuleDefinition.Name -Policy $F_Name @F_RuleParams -WarningAction SilentlyContinue -WarningVariable F_RuleWarnings | Out-Null
+            Add-RuleWarnings -Warnings $F_RuleWarnings -AuditOnly (Test-AuditOnlyRule -Definition $Definition -RuleDefinition $F_RuleDefinition) -Notes $F_Notes
+            $F_ConsoleText = $F_Notes -join ' '
             $F_Notes.Insert(0, (Get-RuleSummaryText -Definition $Definition -RuleDefinition $F_RuleDefinition))
-            Add-Result -Type 'Rule' -Name $F_RuleDefinition.Name -Outcome 'Created' -Detail ($F_Notes -join ' ')
+            Add-Result -Type 'Rule' -Name $F_RuleDefinition.Name -Outcome 'Created' -Detail ($F_Notes -join ' ') -ConsoleDetail $F_ConsoleText
         }
         catch
         {
@@ -1642,28 +1694,44 @@ catch { }
 # --- Tenant name fallback ---
 # Get-ConnectionInformation does not return an organisation name for Security & Compliance
 # sessions, so take the tenant domain from an existing policy, then from the signed-in account.
+$S_TenantNameSource = if ($S_TenantDisplayName) { 'reported by the session' } else { '' }
 if (-not $S_TenantDisplayName)
 {
     try
     {
         $S_Dn = "$(@(Get-DlpCompliancePolicy -ErrorAction Stop | Select-Object -First 1).DistinguishedName)"
-        if ($S_Dn -match 'CN=Configuration,CN=([^,]+),') { $S_TenantDisplayName = $Matches[1] }
+        if ($S_Dn -match 'CN=Configuration,CN=([^,]+),')
+        {
+            $S_TenantDisplayName = $Matches[1]
+            $S_TenantNameSource = "the tenant's own domain, read from an existing DLP policy"
+        }
     }
     catch { }
 }
 if (-not $S_TenantDisplayName -and $S_ConnInfo -and "$($S_ConnInfo.UserPrincipalName)" -match '@(.+)$')
 {
     $S_TenantDisplayName = $Matches[1]
+    $S_TenantNameSource = 'the domain of the signed-in account'
 }
-if (-not $S_TenantDisplayName) { $S_TenantDisplayName = 'Microsoft Purview' }
+if (-not $S_TenantDisplayName)
+{
+    $S_TenantDisplayName = 'Microsoft Purview'
+    $S_TenantNameSource = 'tenant name not available; check the TenantId'
+}
 if (-not $S_TenantId) { $S_TenantId = 'Unknown' }
 if (-not $S_Account) { $S_Account = 'Unknown' }
 
 Write-Host ''
 Write-Host 'Target tenant:' -ForegroundColor Cyan
-Write-Host "  Tenant    : $S_TenantDisplayName" -ForegroundColor Cyan
+Write-Host "  Tenant    : $S_TenantDisplayName ($S_TenantNameSource)" -ForegroundColor Cyan
 Write-Host "  TenantId  : $S_TenantId" -ForegroundColor Cyan
 Write-Host "  Account   : $S_Account" -ForegroundColor Cyan
+if ("$S_Account" -match '@(.+)$' -and $Matches[1] -ne $S_TenantDisplayName -and $S_TenantDisplayName -ne 'Microsoft Purview')
+{
+    # Not an error: a tenant can hold several domains. Said out loud so it is not mistaken for the wrong tenant.
+    Write-Host "  Note      : the account's domain is not the tenant domain shown above. That is normal when a" -ForegroundColor Yellow
+    Write-Host '              tenant has more than one domain. The TenantId is what identifies the tenant.' -ForegroundColor Yellow
+}
 Write-Host "Policy set: $PolicySet  |  Regions: $($Region -join ', ')  |  License: $License  |  Mode: $Mode  |  Overwrite: $([bool]$Overwrite)" -ForegroundColor Cyan
 if ($S_IsBusinessPremium)
 {
@@ -1861,7 +1929,7 @@ $S_Results |
         WhatIf          = $S_WhatIfCount
         Failed          = $S_FailedCount
     }
-    Results     = @($S_Results)
+    Results     = @($S_Results | Select-Object Type, Name, Outcome, Detail)
 } | ConvertTo-Json -Depth 6 | Out-File -FilePath $S_JsonFile -Encoding UTF8 -WhatIf:$false
 
 # ---------------------------------------------------------------------------
@@ -2036,7 +2104,37 @@ $S_Html | Out-File -FilePath $S_HtmlFile -Encoding UTF8 -WhatIf:$false
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
-$S_Results | Format-Table -AutoSize -Wrap
+# The console table stays short: rule descriptions are left to the change log files, and
+# rows that share a console group (the skipped device policies) are shown as one line.
+$S_ShownGroups = @{}
+$S_ConsoleRows = @(
+    foreach ($S_Result in $S_Results)
+    {
+        if ($S_Result.ConsoleGroup)
+        {
+            if ($S_ShownGroups.ContainsKey($S_Result.ConsoleGroup)) { continue }
+            $S_ShownGroups[$S_Result.ConsoleGroup] = $true
+            $S_GroupCount = @($S_Results | Where-Object { $_.ConsoleGroup -eq $S_Result.ConsoleGroup }).Count
+            [pscustomobject]@{
+                Type    = $S_Result.Type
+                Name    = if ($S_GroupCount -gt 1) { "$S_GroupCount device policies (-DEV-)" } else { $S_Result.Name }
+                Outcome = $S_Result.Outcome
+                Detail  = $S_Result.Detail
+            }
+            continue
+        }
+
+        [pscustomobject]@{
+            Type    = $S_Result.Type
+            Name    = $S_Result.Name
+            Outcome = $S_Result.Outcome
+            Detail  = $S_Result.ConsoleDetail
+        }
+    }
+)
+$S_ConsoleRows | Format-Table -AutoSize -Wrap
+Write-Host 'What each rule detects and does is in the HTML, CSV and JSON change log.' -ForegroundColor DarkGray
+Write-Host ''
 
 Write-Host 'Run complete.' -ForegroundColor Green
 Write-Host "  HTML : $S_HtmlFile"
