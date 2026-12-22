@@ -1,1 +1,7 @@
 .DS_Store
+
+# Output of the Purview DLP scripts. These files hold tenant names, tenant IDs,
+# admin account names and full policy settings, and must never be committed.
+ReportPurviewDlpConfiguration_[0-9]*
+New-PurviewDlpPolicies_[0-9]*
+New-PurviewDlpPolicies_WHATIF_*

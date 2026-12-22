@@ -88,7 +88,7 @@ All reporting scripts for every Microsoft 365 workload (Entra ID, Exchange Onlin
 
 - Do not create per-workload `Reports/` subfolders such as `EntraID/Reports/`, `Exchange/Reports/`, `Intune/Reports/`, or `DNS/Reports/`.
 - Do not move reporting scripts out of `Reports/` into workload folders.
-- Workload folders (`Exchange/`, `Configurations/`, `Incident_Response/`, etc.) are reserved for non-reporting assets such as configuration data, transport-rule HTML, remediation actions, and incident-response tooling.
+- Workload folders (`Exchange/`, `Purview/`, `Configurations/`, `Incident_Response/`, etc.) are reserved for non-reporting assets such as configuration data, transport-rule HTML, remediation actions, and incident-response tooling.
 
 If a reporting script needs grouping inside `Reports/`, achieve it through the filename prefix (for example `ReportEntraID*`, `ReportExo*`, `ReportIntune*`) rather than by adding subfolders.
 

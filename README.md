@@ -42,6 +42,7 @@
   - [Exchange — Calendar permission management](#exchange--calendar-permission-management)
   - [Exchange — Transport rules](#exchange--transport-rules)
   - [Exchange — Anti-malware policy](#exchange--anti-malware-policy)
+  - [Purview — DLP policies](#purview--dlp-policies)
   - [Incident response](#incident-response)
 - [Safe usage notes](#safe-usage-notes)
 - [Naming conventions and repository standards](#naming-conventions-and-repository-standards)
@@ -90,6 +91,8 @@ Microsoft365/
 │   ├── DistributionListMemberVisibility/     Distribution list address-list visibility report and remediation
 │   ├── ManageCalendarPermissionsViaGroups/   Bulk calendar permission scripts
 │   └── TransportRules/          Transport rule supporting assets (HTML templates)
+├── Purview/
+│   └── DlpPolicies/             Recommended DLP policy baseline (creates policies and rules)
 ├── Incident_Response/           Incident response and investigation scripts
 └── README.md
 ```
@@ -105,6 +108,8 @@ Microsoft365/
 | `Exchange/DistributionListMemberVisibility/` | Reports distribution list membership and which members are hidden from the address lists, and unhides them on request. Lives here rather than in `Reports/` because it writes to the tenant. |
 | `Exchange/ManageCalendarPermissionsViaGroups/` | Scripts for bulk management of mailbox calendar permissions via distribution group membership. |
 | `Exchange/TransportRules/` | HTML templates and assets used in Exchange Online transport rules. |
+| `Purview/` | Microsoft Purview operational scripts. Workload-specific non-reporting tooling lives here. |
+| `Purview/DlpPolicies/` | Creates a recommended baseline of DLP policies and rules, in test mode by default. Lives here rather than in `Reports/` because it writes to the tenant. |
 | `Incident_Response/` | Reactive investigation scripts for use during a security incident. Scripts query audit logs and sign-in data to support analysis. |
 
 ---
@@ -191,6 +196,8 @@ All scripts in this section are located in [`Reports/`](Reports/).
 | [`ReportCalendarPermissions.ps1`](Reports/ReportCalendarPermissions.ps1) | Reports on calendar permissions for all members of a specified distribution group. Outputs to the console. | `ExchangeOnlineManagement` |
 | [`ReportUnusedExoMailboxes.ps1`](Reports/ReportUnusedExoMailboxes.ps1) | Finds and reports on Exchange Online mailboxes that show no recent activity, cross-referencing Entra ID sign-in data. Exports to CSV. | `ExchangeOnlineManagement`, `Microsoft.Graph.Authentication`, `Microsoft.Graph.Users` |
 | [`ReportPurviewSIT.ps1`](Reports/ReportPurviewSIT.ps1) | Reports which Microsoft Purview sensitive information types exist across Exchange, OneDrive, SharePoint and Teams, where they live and at what confidence. Tag-driven selection by jurisdiction, data class or priority. Census mode for item counts, Full mode for item-level detail with derived confidence bands. Exports to CSV and a self-contained HTML report. See the [guide](Reports/ReportPurviewSIT-Guide.md) and [output schema](Reports/ReportPurviewSIT-OutputSchema.md). | `ExchangeOnlineManagement`; Purview role `Content Explorer List Viewer` |
+| [`ReportPurviewDlpConfiguration_prod.ps1`](Reports/ReportPurviewDlpConfiguration_prod.ps1) | Production Purview DLP configuration report. Exports every Microsoft Purview DLP policy and rule, the tenant-wide Endpoint DLP settings and (with `-IncludeRetention`) the retention policies and rules. Summarises each rule: sensitive information types with counts, sharing scope, action, user notification, override, severity and admin alerts. Read-only. Exports to an interactive HTML report, a CSV with one line per rule, and JSON files holding every property. Output files contain tenant configuration and are excluded by `.gitignore`. | `ExchangeOnlineManagement` (Security & Compliance PowerShell, `Connect-IPPSSession`) |
+| [`ReportPurviewDlpConfiguration_dev.ps1`](Reports/ReportPurviewDlpConfiguration_dev.ps1) | Development copy of the Purview DLP configuration report. New features are built and tested here, then promoted to `ReportPurviewDlpConfiguration_prod.ps1` with [`_PromoteReport.ps1`](Reports/_PromoteReport.ps1). Currently identical to production. | `ExchangeOnlineManagement` (Security & Compliance PowerShell, `Connect-IPPSSession`) |
 
 </details>
 
@@ -336,6 +343,24 @@ Assets are located in [`Exchange/AntiMalwarePolicy/`](Exchange/AntiMalwarePolicy
 
 ---
 
+### Purview — DLP policies
+
+Scripts are located in [`Purview/DlpPolicies/`](Purview/DlpPolicies/). See the [folder guide](Purview/DlpPolicies/README.md).
+
+Creates a recommended baseline of Microsoft Purview DLP policies. It writes to the tenant, which is why it sits here rather than in `Reports/`. Run it with `-WhatIf` first, then review the result with [`ReportPurviewDlpConfiguration_prod.ps1`](Reports/ReportPurviewDlpConfiguration_prod.ps1).
+
+<details>
+<summary>View Purview DLP policy scripts</summary>
+
+| Script | Description | Key permissions / modules |
+|--------|-------------|--------------------------|
+| [`New-PurviewDlpPolicies_prod.ps1`](Purview/DlpPolicies/New-PurviewDlpPolicies_prod.ps1) | Production script, validated on a Microsoft 365 E5 tenant. Creates 13 DLP policies: one Microsoft 365 policy (Exchange, SharePoint, OneDrive, Teams) and one device policy per data category (credentials, payment cards, New Zealand and Australian financial and personal identifiers), plus a Copilot prompt policy. Policies are created in test mode unless `-Mode Enable` is given, and existing policies are skipped unless `-Overwrite` is given, which changes only what differs from the design and never removes anything. Supports `-WhatIf`, `-PolicySet` and `-Region` scoping. Checks all sensitive information type names against the tenant before creating anything. Asks for confirmation of the target tenant before any change. Writes an HTML, CSV and JSON change log and, for overwrites, a JSON backup of the previous state. | `ExchangeOnlineManagement` (Security & Compliance PowerShell, `Connect-IPPSSession`); Compliance Administrator role |
+| [`New-PurviewDlpPolicies_dev.ps1`](Purview/DlpPolicies/New-PurviewDlpPolicies_dev.ps1) | Development copy. New features are built and tested here, then promoted to `New-PurviewDlpPolicies_prod.ps1` with [`_PromoteReport.ps1`](Reports/_PromoteReport.ps1) (`-ReportName New-PurviewDlpPolicies -Path Purview/DlpPolicies`). Currently adds a required `-Region`, a United States policy set (`-Region US`) and a `-License E5 | BusinessPremium` switch, none of which has been run against a tenant yet; see the [changelog](Purview/DlpPolicies/New-PurviewDlpPolicies-CHANGELOG.md). Do not use against a production tenant. | `ExchangeOnlineManagement` (Security & Compliance PowerShell, `Connect-IPPSSession`); Compliance Administrator role |
+
+</details>
+
+---
+
 ### Incident response
 
 Scripts are located in [`Incident_Response/`](Incident_Response/).
@@ -415,6 +440,7 @@ Several scripts in this repository previously used older naming patterns (`AADAu
 | Exchange Online action scripts | `Exchange/` |
 | Exchange Online supporting assets | `Exchange/<subfolder>/` |
 | Defender / policy configuration assets | `Exchange/<subfolder>/` |
+| Microsoft Purview action scripts | `Purview/<subfolder>/` |
 | Incident response scripts | `Incident_Response/` |
 
 Reporting scripts for all workloads must live in the single top-level `Reports/` folder. Do not create per-workload report subfolders. Use filename prefixes (such as `ReportEntraID*`, `ReportExo*`, `ReportIntune*`) to group reports within that folder.
@@ -444,7 +470,7 @@ All scripts should include:
 
 When adding a new script to this repository:
 
-1. **Determine the correct folder.** Reporting scripts go in `Reports/`. Action scripts go in the appropriate workload folder (`Exchange/`, `Incident_Response/`, etc.).
+1. **Determine the correct folder.** Reporting scripts go in `Reports/`. Action scripts go in the appropriate workload folder (`Exchange/`, `Purview/`, `Incident_Response/`, etc.).
 2. **Use the correct filename.** New read-only reporting scripts must use the `Report<Subject>.ps1` format. Scripts that can both report and make tenant changes must use `Review<Subject>.ps1`. Action scripts must use `Verb-Noun.ps1` with an approved PowerShell verb.
 3. **Include a complete script header.** Add `#Requires`, comment-based help, `[CmdletBinding()]`, and all required parameters with validation attributes.
 4. **Declare Graph scopes.** For any Microsoft Graph script, declare all required scopes in `$S_RequiredGraphScopes`.
