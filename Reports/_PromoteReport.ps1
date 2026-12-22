@@ -26,7 +26,8 @@
 
 .PARAMETER ReportName
     Base name of the report without the _prod / _dev suffix or extension,
-    for example ReportMemberMFA.
+    for example ReportMemberMFA. Verb-Noun names such as New-PurviewDlpPolicies are
+    also accepted, for scripts outside Reports/ that follow the same lifecycle.
 
 .PARAMETER Path
     Folder that holds the report scripts. Defaults to the folder this script
@@ -42,12 +43,17 @@
 
     Retires ReportMemberMFA_prod.ps1 to the next ReportMemberMFA_vN.ps1 and
     promotes ReportMemberMFA_dev.ps1 to ReportMemberMFA_prod.ps1.
+
+.EXAMPLE
+    .\_PromoteReport.ps1 -ReportName New-PurviewDlpPolicies -Path ..\Purview\DlpPolicies -WhatIf
+
+    Previews a promotion for a script that lives outside the Reports folder.
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^(Report|Review)[A-Za-z0-9]+$')]
+    [ValidatePattern('^((Report|Review)[A-Za-z0-9]+|[A-Z][a-z]+-[A-Za-z0-9]+)$')]
     [string]$ReportName,
 
     [Parameter(Mandatory = $false)]
@@ -62,6 +68,9 @@ if (-not $Path)
 {
     $Path = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 }
+# The .NET file calls below resolve a relative path against the process working
+# directory, not the PowerShell location, so make the path absolute first.
+$Path = (Resolve-Path -LiteralPath $Path).Path
 
 $S_ProdName = "${ReportName}_prod.ps1"
 $S_DevName  = "${ReportName}_dev.ps1"
