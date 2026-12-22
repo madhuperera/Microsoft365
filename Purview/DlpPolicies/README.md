@@ -256,6 +256,12 @@ The split follows the Microsoft Purview service description: DLP for Exchange, S
 - **Checks before changes.** Sensitive information type names and descriptions are validated before the first policy is created.
 - **`-WhatIf`.** Shows what would be created or changed, and still writes the change log, with the prefix `New-PurviewDlpPolicies_WHATIF_`.
 
+### What you see in the console
+
+- **The tenant block.** The tenant name is the tenant's own domain, and the line says where it was read from. If the signed-in account uses a different domain, a note says so. That is normal in a tenant with more than one domain; the tenant ID is what identifies the tenant.
+- **The result table (dev only).** It lists type, name and outcome. Detail is shown for policies, skips, failures, updates and service warnings. What each rule detects and does is in the change log files. Device policies skipped for the licence appear as one line.
+- **"Rule contains no actions".** The service prints this warning for a rule that only records matches, such as the `BankAccountOnly` rules. It is expected and means the rule is audit-only. The production copy shows it; the development copy hides it for audit-only rules and shows it for any other rule.
+
 ## Overwrite mode
 
 `-Overwrite` brings existing policies in scope back to the design.

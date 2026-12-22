@@ -51,6 +51,16 @@ stubbed cmdlets.
 - **Clearer reason when the Copilot policy is skipped.** The change log now says whether
   the reference policy was not found, has no rule, or has a location or action that could
   not be read.
+- **Shorter console table.** The console now shows type, name and outcome, with detail
+  only where it matters: policy lines, skips, failures, updates and service warnings.
+  What each rule detects and does stays in the HTML, CSV and JSON change log. Device
+  policies skipped for the licence are shown as one console line; the files keep a row each.
+- **Clearer tenant prompt.** The tenant line says where the name came from (for example
+  an existing DLP policy), and a note explains when the signed-in account's domain is not
+  the tenant domain, which is normal in a tenant with more than one domain.
+- **"Contains no actions" warning is handled.** The service prints this for every
+  audit-only rule. It is now hidden for rules the design makes audit-only, and still shown
+  for any other rule. All other service warnings are shown and added to the rule's detail.
 - **The change log records which copy ran.** The HTML footer and a new `Script` value in
   the JSON hold the file name the script was run as (`_dev`, `_prod` or a frozen `_vN`).
 
@@ -70,14 +80,23 @@ stubbed cmdlets.
   compare equal to the design. Stored locations, sharing scope, block, override, severity
   and alert settings all match the design.
 
+- Microsoft 365 Business Premium tenant: `-PolicySet All -Region GL, NZ, AU, US
+  -License BusinessPremium -Mode Enable` created eight Microsoft 365 policies and 18 rules,
+  turned on, with Exchange, SharePoint and OneDrive locations and no Teams. All 20 type
+  names exist there, including `All Credential Types`. The eight device policies were
+  skipped as designed. The Copilot policy was skipped because the default Copilot policy
+  is not in that tenant. The service printed "contains no actions" for the two
+  `BankAccountOnly` rules, which is expected for audit-only rules. Read back with the
+  report 30 minutes later: all eight policies on, no Teams location, Business Premium
+  descriptions, and all 18 rules matching the design. Sync status was still `Pending`.
+
 ### To verify in a tenant before promoting
 
 - Overwrite when something really differs: change a rule in the portal, then confirm
   `-Overwrite -WhatIf` names the changed setting and `-Overwrite` resets it.
-- The device policies, the NZ and AU sets, and `-License BusinessPremium`.
+- The device policies, which have not been created in any tenant from the dev copy.
+- That the Business Premium policies reach a synced status, by running the report again later.
 
-- Business Premium: whether `All Credential Types` is available, and whether the Copilot
-  default policy exists to copy the location and action from.
 - United States: false positive volume in test mode, particularly for ABA routing and bank
   account numbers, which appear on invoices and cheques, and for Social Security numbers
   at low confidence.
